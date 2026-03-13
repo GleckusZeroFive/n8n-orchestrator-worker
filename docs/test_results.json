@@ -1,0 +1,115 @@
+{
+  "test_run_date": "2026-03-12",
+  "webhook_url": "http://localhost:5678/webhook/orchestrator",
+  "results": [
+    {
+      "test": "Test 1 — success",
+      "description": "Full request with all required fields",
+      "request": {
+        "method": "POST",
+        "url": "http://localhost:5678/webhook/orchestrator",
+        "body": {
+          "user_id": "10001",
+          "message": "Найди варианты на завтра в 19:00 на двоих в центре"
+        }
+      },
+      "response": {
+        "http_status": 200,
+        "body": {
+          "status": "success",
+          "intent": "search_options",
+          "session_id": "sess_1773332087217_1mq0mp",
+          "results": [
+            {
+              "name": "Гастробар \"Соль\"",
+              "area": "center",
+              "rating": 4.8,
+              "price_range": "high",
+              "max_guests": 10
+            },
+            {
+              "name": "Суши-бар \"Токио\"",
+              "area": "center",
+              "rating": 4.7,
+              "price_range": "high",
+              "max_guests": 6
+            },
+            {
+              "name": "Ресторан \"У Камина\"",
+              "area": "center",
+              "rating": 4.5,
+              "price_range": "high",
+              "max_guests": 8
+            }
+          ],
+          "message": "Найдено 3 варианта"
+        }
+      },
+      "db_state": {
+        "session_state": "status=success, user_id=10001, intent=search_options",
+        "execution_log": [
+          "call_worker/started",
+          "call_worker/completed"
+        ]
+      }
+    },
+    {
+      "test": "Test 2 — missing_data",
+      "description": "Incomplete request without required params",
+      "request": {
+        "method": "POST",
+        "url": "http://localhost:5678/webhook/orchestrator",
+        "body": {
+          "user_id": "10002",
+          "message": "Найди что-нибудь"
+        }
+      },
+      "response": {
+        "http_status": 400,
+        "body": {
+          "status": "missing_data",
+          "intent": "search_options",
+          "missing_fields": ["date", "guests", "location"],
+          "message": "Недостаточно данных для поиска"
+        }
+      },
+      "db_state": {
+        "session_state": "status=missing_data, user_id=10002, error_message='Missing fields: date, guests, location'",
+        "execution_log": [
+          "validation/failed"
+        ]
+      },
+      "note": "Worker was NOT called — validation stopped the flow before Call Worker"
+    },
+    {
+      "test": "Test 3 — error",
+      "description": "Worker failure (options_catalog table temporarily renamed to simulate DB error)",
+      "request": {
+        "method": "POST",
+        "url": "http://localhost:5678/webhook/orchestrator",
+        "body": {
+          "user_id": "10003",
+          "message": "Найди варианты на завтра в 20:00 на троих в центре"
+        }
+      },
+      "response": {
+        "http_status": 500,
+        "body": {
+          "status": "error",
+          "intent": "search_options",
+          "session_id": "sess_1773332325266_6dzgk3",
+          "message": "Worker execution failed",
+          "error_detail": "Unknown error"
+        }
+      },
+      "db_state": {
+        "session_state": "status=error, user_id=10003, error_message='Unknown error'",
+        "execution_log": [
+          "call_worker/started",
+          "call_worker/failed"
+        ]
+      },
+      "note": "Retry was triggered 3 times before final failure (retryOnFail=true, maxTries=3, waitBetweenTries=3000ms)"
+    }
+  ]
+}

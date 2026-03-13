@@ -1,0 +1,628 @@
+{
+  "id": "6eJFpLMl2dEflobb",
+  "name": "orchestrator_test",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "orchestrator",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "55e44176-997c-4c2d-8441-fc1c5d78b25e",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        -784,
+        688
+      ],
+      "webhookId": "orchestrator-webhook-001"
+    },
+    {
+      "parameters": {
+        "jsCode": "const message = $input.first().json.body.message || '';\nconst userId = $input.first().json.body.user_id || '';\nconst params = {};\n\n// Date\nif (/завтра/i.test(message) && !/послезавтра/i.test(message)) {\n  const d = new Date();\n  d.setDate(d.getDate() + 1);\n  params.date = d.toISOString().split('T')[0];\n} else if (/послезавтра/i.test(message)) {\n  const d = new Date();\n  d.setDate(d.getDate() + 2);\n  params.date = d.toISOString().split('T')[0];\n} else {\n  const dateMatch = message.match(/(\\d{4}-\\d{2}-\\d{2})/);\n  if (dateMatch) params.date = dateMatch[1];\n}\n\n// Time\nconst timeMatch = message.match(/(\\d{1,2}:\\d{2})/);\nif (timeMatch) params.time = timeMatch[1];\n\n// Guests\nconst guestWords = {\n  'одного': 1, 'двоих': 2, 'троих': 3,\n  'четверых': 4, 'пятерых': 5, 'шестерых': 6\n};\nconst guestWordMatch = message.match(/на\\s+(одного|двоих|троих|четверых|пятерых|шестерых)/i);\nconst guestNumMatch = message.match(/на\\s+(\\d+)\\s*(человек|персон|гостей|пар)/i);\nif (guestWordMatch) {\n  params.guests = guestWords[guestWordMatch[1].toLowerCase()];\n} else if (guestNumMatch) {\n  params.guests = parseInt(guestNumMatch[1]);\n}\n\n// Location\nconst locationMap = {\n  'центр': 'center', 'север': 'north',\n  'юг': 'south', 'запад': 'west', 'восток': 'east'\n};\nfor (const [ru, en] of Object.entries(locationMap)) {\n  if (message.toLowerCase().includes(ru)) {\n    params.location = en;\n    break;\n  }\n}\n\nconst sessionId = 'sess_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8);\n\nreturn [{\n  json: {\n    user_id: userId,\n    session_id: sessionId,\n    params: params,\n    raw_message: message\n  }\n}];"
+      },
+      "id": "5c45b961-342f-4176-89a9-60227511e92e",
+      "name": "Parse Message",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -560,
+        688
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const data = $input.first().json;\nconst message = data.raw_message.toLowerCase();\n\nlet intent = 'search_options';\n\nif (/забронир|бронь|заказ|резерв/i.test(message)) {\n  intent = 'book';\n} else if (/отмен|cancel/i.test(message)) {\n  intent = 'cancel';\n} else if (/найди|поиск|варианты|покажи|подбери/i.test(message)) {\n  intent = 'search_options';\n}\n\nreturn [{\n  json: {\n    ...data,\n    intent: intent\n  }\n}];"
+      },
+      "id": "263ec61a-9c39-4253-bda0-e9febb24edca",
+      "name": "Detect Intent",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -352,
+        688
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const data = $input.first().json;\nconst params = data.params || {};\n\nconst requiredFields = ['date', 'guests', 'location'];\nconst missingFields = requiredFields.filter(f => !params[f]);\nconst isValid = missingFields.length === 0;\n\nreturn [{\n  json: {\n    ...data,\n    is_valid: isValid,\n    missing_fields: missingFields\n  }\n}];"
+      },
+      "id": "f94306f6-31ef-4dfd-9b1c-92b1ce270f8d",
+      "name": "Validate Fields",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -128,
+        688
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 1
+          },
+          "conditions": [
+            {
+              "id": "cond-valid-001",
+              "leftValue": "={{ $json.is_valid }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "aa6d704d-b9d4-48ff-8160-511156c22872",
+      "name": "IF Valid",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        96,
+        688
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO session_state (session_id, user_id, intent, status, params)\nVALUES (\n  '{{ $json.session_id }}',\n  '{{ $json.user_id }}',\n  '{{ $json.intent }}',\n  'processing',\n  '{{ JSON.stringify($json.params) }}'\n)\nRETURNING session_id, status;",
+        "options": {}
+      },
+      "id": "519d2822-c58e-4992-9566-86509bee6992",
+      "name": "Save Session",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        272,
+        592
+      ],
+      "alwaysOutputData": true,
+      "credentials": {
+        "postgres": {
+          "id": "lyEcOQn0FDhA1K1b",
+          "name": "Supabase PostgreSQL"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO execution_log (session_id, workflow_name, step, status, payload)\nVALUES (\n  '{{ $('Validate Fields').item.json.session_id }}',\n  'orchestrator_test',\n  'call_worker',\n  'started',\n  '{{ JSON.stringify({ intent: $('Validate Fields').item.json.intent, params: $('Validate Fields').item.json.params }) }}'\n);",
+        "options": {}
+      },
+      "id": "934b72d9-516e-4459-83ac-97fd41fc05c8",
+      "name": "Log Start",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        400,
+        592
+      ],
+      "alwaysOutputData": true,
+      "credentials": {
+        "postgres": {
+          "id": "lyEcOQn0FDhA1K1b",
+          "name": "Supabase PostgreSQL"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "o6wsoTihc1xq5goZ",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/o6wsoTihc1xq5goZ",
+          "cachedResultName": "search_worker_test"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "id": "8983cfe9-457b-4f3a-aa7a-5ec1003f5648",
+      "name": "Call Worker",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        752,
+        592
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const parsed = $('Parse Message').first().json;\nconst detected = $('Detect Intent').first().json;\n\nreturn [{\n    json: {\n          session_id: parsed.session_id,\n          intent: detected.intent || 'search_options',\n          params: parsed.params\n    }\n}];"
+      },
+      "id": "daa2bf45-53ba-4ba9-9e52-129b337bf10f",
+      "name": "Prepare Worker Input",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        528,
+        480
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const workerResult = $input.first().json;\nconst sessionData = $('Prepare Worker Input').first().json;\n\nreturn [{\n  json: {\n    status: 'success',\n    intent: sessionData.intent || 'search_options',\n    session_id: sessionData.session_id,\n    results: workerResult.results || [],\n    message: 'Найдено ' + (workerResult.count || 0) + ' варианта'\n  }\n}];"
+      },
+      "id": "e8289254-1722-4031-b653-95b0f893165e",
+      "name": "Format Success Response",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        976,
+        480
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const errorData = $input.first().json;\nconst sessionData = $('Prepare Worker Input').first().json;\n\nreturn [{\n  json: {\n    status: 'error',\n    intent: sessionData.intent || 'search_options',\n    session_id: sessionData.session_id,\n    message: 'Worker execution failed',\n    error_detail: errorData.message || errorData.description || JSON.stringify(errorData)\n  }\n}];"
+      },
+      "id": "ea2fcd60-dffd-47b8-a292-3fab21f63757",
+      "name": "Format Error Response",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        976,
+        736
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE session_state\nSET status = 'success',\n    result = '{{ JSON.stringify($json) }}'::jsonb,\n    updated_at = NOW()\nWHERE session_id = '{{ $('Validate Fields').item.json.session_id }}';",
+        "options": {}
+      },
+      "id": "a32a5b3c-229f-40c9-a6ca-4b132460214b",
+      "name": "Update Session Success",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        1200,
+        480
+      ],
+      "alwaysOutputData": true,
+      "credentials": {
+        "postgres": {
+          "id": "lyEcOQn0FDhA1K1b",
+          "name": "Supabase PostgreSQL"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE session_state\nSET status = 'error',\n    error_message = '{{ $json.error_detail }}',\n    updated_at = NOW()\nWHERE session_id = '{{ $('Validate Fields').item.json.session_id }}';",
+        "options": {}
+      },
+      "id": "f8102532-4837-477d-ba5c-413bb32ba1a5",
+      "name": "Update Session Error",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        1200,
+        736
+      ],
+      "alwaysOutputData": true,
+      "credentials": {
+        "postgres": {
+          "id": "lyEcOQn0FDhA1K1b",
+          "name": "Supabase PostgreSQL"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO execution_log (session_id, workflow_name, step, status)\nVALUES (\n  '{{ $('Validate Fields').item.json.session_id }}',\n  'orchestrator_test',\n  'call_worker',\n  'completed'\n);",
+        "options": {}
+      },
+      "id": "f11e6a20-291d-4754-bba7-af57e3be0c2a",
+      "name": "Log Success",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        1408,
+        480
+      ],
+      "alwaysOutputData": true,
+      "credentials": {
+        "postgres": {
+          "id": "lyEcOQn0FDhA1K1b",
+          "name": "Supabase PostgreSQL"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO execution_log (session_id, workflow_name, step, status, error_detail)\nVALUES (\n  '{{ $('Validate Fields').item.json.session_id }}',\n  'orchestrator_test',\n  'call_worker',\n  'failed',\n  '{{ $('Format Error Response').item.json.error_detail }}'\n);",
+        "options": {}
+      },
+      "id": "597737f7-82f3-4091-87b0-bb243266c058",
+      "name": "Log Error",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        1408,
+        736
+      ],
+      "alwaysOutputData": true,
+      "credentials": {
+        "postgres": {
+          "id": "lyEcOQn0FDhA1K1b",
+          "name": "Supabase PostgreSQL"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $('Format Success Response').item.json }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "465ecfd4-b9a5-4db5-ab60-7767638ae499",
+      "name": "Respond Success",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1632,
+        480
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $('Format Error Response').item.json }}",
+        "options": {
+          "responseCode": 500
+        }
+      },
+      "id": "900a260d-937c-40c5-91b9-e4cf679a793e",
+      "name": "Respond Error",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1632,
+        736
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const data = $input.first().json;\n\nreturn [{\n  json: {\n    status: 'missing_data',\n    intent: data.intent || 'search_options',\n    missing_fields: data.missing_fields || [],\n    message: 'Недостаточно данных для поиска'\n  }\n}];"
+      },
+      "id": "4afdf93e-97a0-4b88-a1a5-7883d3e65042",
+      "name": "Format Missing Data",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        320,
+        880
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO session_state (session_id, user_id, intent, status, params, error_message)\nVALUES (\n  '{{ $('Validate Fields').item.json.session_id }}',\n  '{{ $('Validate Fields').item.json.user_id }}',\n  '{{ $('Validate Fields').item.json.intent }}',\n  'missing_data',\n  '{{ JSON.stringify($('Validate Fields').item.json.params) }}',\n  'Missing fields: {{ $('Validate Fields').item.json.missing_fields.join(\", \") }}'\n);",
+        "options": {}
+      },
+      "id": "bc238da2-c0af-4c3a-97ae-b2c5b3a365be",
+      "name": "Save Missing Session",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        528,
+        880
+      ],
+      "alwaysOutputData": true,
+      "credentials": {
+        "postgres": {
+          "id": "lyEcOQn0FDhA1K1b",
+          "name": "Supabase PostgreSQL"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO execution_log (session_id, workflow_name, step, status, error_detail)\nVALUES (\n  '{{ $('Validate Fields').item.json.session_id }}',\n  'orchestrator_test',\n  'validation',\n  'failed',\n  'Missing fields: {{ $('Validate Fields').item.json.missing_fields.join(\", \") }}'\n);",
+        "options": {}
+      },
+      "id": "c9ce3611-fea2-40bc-8d5e-407a1898763e",
+      "name": "Log Missing Data",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        752,
+        880
+      ],
+      "alwaysOutputData": true,
+      "credentials": {
+        "postgres": {
+          "id": "lyEcOQn0FDhA1K1b",
+          "name": "Supabase PostgreSQL"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $('Format Missing Data').item.json }}",
+        "options": {
+          "responseCode": 400
+        }
+      },
+      "id": "f7f5fa78-5665-412e-8212-36da6092a6b5",
+      "name": "Respond Missing Data",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        976,
+        880
+      ]
+    }
+  ],
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Parse Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Message": {
+      "main": [
+        [
+          {
+            "node": "Detect Intent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Detect Intent": {
+      "main": [
+        [
+          {
+            "node": "Validate Fields",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate Fields": {
+      "main": [
+        [
+          {
+            "node": "IF Valid",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF Valid": {
+      "main": [
+        [
+          {
+            "node": "Save Session",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Format Missing Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save Session": {
+      "main": [
+        [
+          {
+            "node": "Log Start",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log Start": {
+      "main": [
+        [
+          {
+            "node": "Prepare Worker Input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Call Worker": {
+      "main": [
+        [
+          {
+            "node": "Format Success Response",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Format Error Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Success Response": {
+      "main": [
+        [
+          {
+            "node": "Update Session Success",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Error Response": {
+      "main": [
+        [
+          {
+            "node": "Update Session Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update Session Success": {
+      "main": [
+        [
+          {
+            "node": "Log Success",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update Session Error": {
+      "main": [
+        [
+          {
+            "node": "Log Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log Success": {
+      "main": [
+        [
+          {
+            "node": "Respond Success",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log Error": {
+      "main": [
+        [
+          {
+            "node": "Respond Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Missing Data": {
+      "main": [
+        [
+          {
+            "node": "Save Missing Session",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save Missing Session": {
+      "main": [
+        [
+          {
+            "node": "Log Missing Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log Missing Data": {
+      "main": [
+        [
+          {
+            "node": "Respond Missing Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Worker Input": {
+      "main": [
+        [
+          {
+            "node": "Call Worker",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false
+  },
+  "staticData": null
+}

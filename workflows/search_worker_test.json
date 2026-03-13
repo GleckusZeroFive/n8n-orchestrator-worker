@@ -1,0 +1,107 @@
+{
+  "id": "o6wsoTihc1xq5goZ",
+  "name": "search_worker_test",
+  "nodes": [
+    {
+      "parameters": {
+        "inputSource": "passthrough"
+      },
+      "id": "3ab1ca3d-be73-4b10-a467-6de132156124",
+      "name": "When Executed by Another Workflow",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        -112,
+        48
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// ============================================================\n// Validate Input — check input params from orchestrator\n// ============================================================\nconst input = $input.first().json;\n\nconst sessionId = input.session_id;\nconst intent = input.intent;\nconst params = input.params || {};\n\n// Check required field: location\nif (!params.location) {\n  return [{\n    json: {\n      status: 'error',\n      results: [],\n      count: 0,\n      error: 'Missing required parameter: location'\n    }\n  }];\n}\n\nreturn [{\n  json: {\n    session_id: sessionId,\n    intent: intent,\n    location: params.location,\n    guests: params.guests || 2,\n    date: params.date || null,\n    time: params.time || null\n  }\n}];"
+      },
+      "id": "e11c4c60-dca0-4ac9-b991-31a302a8c111",
+      "name": "Validate Input",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        112,
+        48
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT id, name, area, max_guests, rating, price_range, tags\nFROM options_catalog\nWHERE area = '{{ $json.location }}'\n  AND max_guests >= {{ $json.guests }}\n  AND available = TRUE\nORDER BY rating DESC\nLIMIT 3;",
+        "options": {}
+      },
+      "id": "7a660b8a-3975-4442-92ca-d2c4f42e070b",
+      "name": "Query Catalog",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        336,
+        48
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "lyEcOQn0FDhA1K1b",
+          "name": "Supabase PostgreSQL"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// ============================================================\n// Format Results — build unified JSON response\n// ============================================================\nconst items = $input.all();\n\n// Filter and map DB rows\nconst results = items\n  .filter(item => item.json.name) // skip empty rows\n  .map(item => ({\n    name: item.json.name,\n    area: item.json.area,\n    rating: parseFloat(item.json.rating) || 0,\n    price_range: item.json.price_range,\n    max_guests: item.json.max_guests\n  }));\n\nreturn [{\n  json: {\n    status: 'success',\n    results: results,\n    count: results.length\n  }\n}];"
+      },
+      "id": "2ab059b4-7272-4cac-a450-9cabf6710e9f",
+      "name": "Format Results",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        560,
+        48
+      ]
+    }
+  ],
+  "connections": {
+    "When Executed by Another Workflow": {
+      "main": [
+        [
+          {
+            "node": "Validate Input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate Input": {
+      "main": [
+        [
+          {
+            "node": "Query Catalog",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Query Catalog": {
+      "main": [
+        [
+          {
+            "node": "Format Results",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false
+  },
+  "staticData": null
+}
